@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS requests (
  FOREIGN KEY(submitted_by) REFERENCES users(id)
 );
 `);
+try {
+  db.exec("ALTER TABLE requests ADD COLUMN dob TEXT");
+} catch (e) {
+  if (!String(e.message).includes("duplicate column")) throw e;
+}
 const adminUser = process.env.ADMIN_USERNAME || "admin";
 const adminPass = process.env.ADMIN_PASSWORD || "ChangeThisStrongPassword123!";
 if (!db.prepare("SELECT id FROM users WHERE username=?").get(adminUser)) {
@@ -63,12 +68,22 @@ app.post("/api/logout",(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get("/api/me",(req,res)=>res.json({user:req.session.user||null}));
 
 app.post("/api/requests",(req,res)=>{
- const name=clean(req.body.applicantName), mobile=clean(req.body.mobile);
- if(name.length<2 || !/^[0-9+\-\s]{8,16}$/.test(mobile)) return res.status(400).json({error:"Enter applicant name and a valid contact number."});
- const ref="LL"+Date.now().toString().slice(-8)+Math.random().toString(36).slice(2,5).toUpperCase();
- db.prepare("INSERT INTO requests(ref,applicant_name,mobile,application_no,notes,submitted_by) VALUES(?,?,?,?,?,?)")
- .run(ref,name,mobile,clean(req.body.applicationNo).slice(0,40),clean(req.body.notes).slice(0,500),req.session.user?.id||null);
- res.json({ok:true,ref});
+ const name=clean(req.body.applicantName);
+const mobile=clean(req.body.mobile);
+const dob=clean(req.body.dob);
+
+if(name.length<2 || !/^[0-9+\-\s]{8,16}$/.test(mobile))
+  return res.status(400).json({error:"Enter applicant name and a valid contact number."});
+
+if(!/^\d{2}-\d{2}-\d{4}$/.test(dob))
+  return res.status(400).json({error:"Enter DOB in DD-MM-YYYY format."});
+
+const ref="LL"+Date.now().toString().slice(-8)+Math.random().toString(36).slice(2,5).toUpperCase();
+
+db.prepare("INSERT INTO requests(ref,applicant_name,mobile,application_no,dob,notes,submitted_by) VALUES(?,?,?,?,?,?,?)")
+.run(ref,name,mobile,clean(req.body.applicationNo).slice(0,40),dob,clean(req.body.notes).slice(0,500),req.session.user?.id||null);
+
+res.json({ok:true,ref});
 });
 app.get("/api/track/:ref",(req,res)=>{
  const r=db.prepare("SELECT ref,applicant_name,status,created_at,updated_at FROM requests WHERE ref=?").get(clean(req.params.ref));
